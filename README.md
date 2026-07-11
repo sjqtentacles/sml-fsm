@@ -133,6 +133,37 @@ val r   = tick aiTree {inRange = true, log = log}  (* Success; log = "attack" *)
 val any2 = parallel 2 [scanLeft, scanRight, scanAhead]
 ```
 
+## Example
+
+`make example` builds and runs [`examples/demo.sml`](examples/demo.sml), which
+drives a data-driven traffic-light FSM (transitions, history, validate,
+reachableStates), a Mealy toggle machine with emitted outputs, and a behavior
+tree with sequence/selector/invert plus time-gated cooldown/timeout
+decorators (output is byte-identical under MLton and Poly/ML):
+
+```
+FSM demo
+current after Go, Caution   = Yellow
+history                      = [Red,Green,Yellow]
+canSend Caution again?       = false
+accepts [Yellow]?            = true
+run [Go,Caution] into [Yellow] from initial = true
+validate (should be well-formed) = []
+reachableStates from Yellow  = [Yellow,Red,Green]
+history after setHistoryLimit 2 = [Green,Yellow]
+current after reset          = Red
+current after rewind          = Green
+Mealy step 1: state=On output=turned on
+Mealy run 3x press: final state=On outputs=[turned on,turned off,turned on]
+sequence [succeed,fail] -> Failure
+selector [fail,succeed] -> Success
+invert fail              -> Success
+cooldown at t=2 (too soon)  -> Failure
+cooldown at t=6 (elapsed)   -> Success
+timeout at t=2 (within)     -> Success
+timeout at t=6 (expired)    -> Failure
+```
+
 ## Scope and limitations
 
 - FSM states and events use SML equality types; states must be comparable with
