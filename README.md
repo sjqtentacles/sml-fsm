@@ -1,5 +1,7 @@
 # sml-fsm
 
+[![CI](https://github.com/sjqtentacles/sml-fsm/actions/workflows/ci.yml/badge.svg)](https://github.com/sjqtentacles/sml-fsm/actions/workflows/ci.yml)
+
 Finite state machine and behavior tree for game AI in pure Standard ML
 
 ## Installation
