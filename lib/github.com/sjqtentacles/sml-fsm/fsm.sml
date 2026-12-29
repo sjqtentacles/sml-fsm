@@ -1,7 +1,8 @@
 structure FSM :> FSM =
 struct
-  (* current state, transition function, declared states, visited history
-     (oldest first, including the initial state), an optional transition table
+  (* initial state, current state, transition function, declared states, visited
+     history (oldest first; starts at the initial state until a history limit
+     drops the oldest entries), an optional transition table
      (present only for makeTable machines, enabling introspection), and a
      history limit (<= 0 means unbounded). The table edges are stored as
      (from, event, to) but represented with the event rendered lazily; since we
@@ -9,7 +10,8 @@ struct
      machine, we keep an opaque per-machine table as a list of triples in the
      state's own type plus an event-projection closure used by toDotFull. *)
   type ('s, 'e) t =
-    { cur : 's
+    { init : 's
+    , cur : 's
     , trans : 's -> 'e -> 's option
     , decl : 's list
     , hist : 's list
@@ -25,7 +27,7 @@ struct
       end
 
   fun make decl init transition =
-    { cur = init, trans = transition, decl = decl, hist = [init]
+    { init = init, cur = init, trans = transition, decl = decl, hist = [init]
     , limit = 0, edges = NONE }
 
   fun makeTable decl init triples =
@@ -37,18 +39,18 @@ struct
                 if f = s andalso ev = e then SOME t else look rest
         in look triples end
     in
-      { cur = init, trans = transition, decl = decl, hist = [init]
+      { init = init, cur = init, trans = transition, decl = decl, hist = [init]
       , limit = 0, edges = SOME triples }
     end
 
   fun current ({ cur, ... } : (''s, 'e) t) = cur
 
-  fun send ({ cur, trans, decl, hist, limit, edges } : (''s, 'e) t) ev =
+  fun send ({ init, cur, trans, decl, hist, limit, edges } : (''s, 'e) t) ev =
     case trans cur ev of
         SOME st' =>
-          { cur = st', trans = trans, decl = decl
+          { init = init, cur = st', trans = trans, decl = decl
           , hist = trimHist limit (hist @ [st']), limit = limit, edges = edges }
-      | NONE => { cur = cur, trans = trans, decl = decl, hist = hist
+      | NONE => { init = init, cur = cur, trans = trans, decl = decl, hist = hist
                 , limit = limit, edges = edges }
 
   fun inState ({ cur, ... } : (''s, 'e) t) other = cur = other
@@ -62,20 +64,19 @@ struct
 
   fun history ({ hist, ... } : (''s, 'e) t) = hist
 
-  fun setHistoryLimit ({ cur, trans, decl, hist, edges, ... } : (''s, 'e) t) n =
-    { cur = cur, trans = trans, decl = decl
+  fun setHistoryLimit ({ init, cur, trans, decl, hist, edges, ... } : (''s, 'e) t) n =
+    { init = init, cur = cur, trans = trans, decl = decl
     , hist = trimHist n hist, limit = n, edges = edges }
 
-  fun reset ({ cur = _, trans, decl, hist, limit, edges } : (''s, 'e) t) =
-    let val init = case hist of h :: _ => h | [] => raise Empty
-    in { cur = init, trans = trans, decl = decl, hist = [init]
-       , limit = limit, edges = edges } end
+  fun reset ({ init, trans, decl, limit, edges, ... } : (''s, 'e) t) =
+    { init = init, cur = init, trans = trans, decl = decl, hist = [init]
+    , limit = limit, edges = edges }
 
-  fun rewind ({ trans, decl, hist, limit, edges, ... } : (''s, 'e) t) =
+  fun rewind ({ init, trans, decl, hist, limit, edges, ... } : (''s, 'e) t) =
     case List.rev hist of
         _ :: (prev :: _) =>
           let val newHist = List.rev (List.tl (List.rev hist))
-          in SOME { cur = prev, trans = trans, decl = decl
+          in SOME { init = init, cur = prev, trans = trans, decl = decl
                   , hist = newHist, limit = limit, edges = edges } end
       | _ => NONE
 
@@ -84,21 +85,29 @@ struct
 
   fun run m evs accepting = accepts (sendAll (reset m) evs) accepting
 
+  (* A double-quoted DOT string: escape the quote and the backslash, and write a
+     newline as the \n label escape. *)
+  fun dotQuote s =
+    let
+      fun esc #"\"" = "\\\""
+        | esc #"\\" = "\\\\"
+        | esc #"\n" = "\\n"
+        | esc c = String.str c
+    in "\"" ^ String.translate esc s ^ "\"" end
+
   fun toDot show ({ cur, decl, ... } : (''s, 'e) t) =
     let
       fun nodeLine s =
-        let val label = show s
-            val attrs = if s = cur then " [peripheries=2]" else ""
-        in "  \"" ^ label ^ "\"" ^ attrs ^ ";" end
+        let val attrs = if s = cur then " [peripheries=2]" else ""
+        in "  " ^ dotQuote (show s) ^ attrs ^ ";" end
       val body = String.concatWith "\n" (List.map nodeLine decl)
     in "digraph fsm {\n" ^ body ^ "\n}" end
 
   fun toDotFull showS showE ({ cur, decl, edges, ... } : (''s, ''e) t) =
     let
       fun nodeLine s =
-        let val label = showS s
-            val attrs = if s = cur then " [peripheries=2]" else ""
-        in "  \"" ^ label ^ "\"" ^ attrs ^ ";" end
+        let val attrs = if s = cur then " [peripheries=2]" else ""
+        in "  " ^ dotQuote (showS s) ^ attrs ^ ";" end
       val nodeBody = String.concatWith "\n" (List.map nodeLine decl)
       val edgeBody =
         case edges of
@@ -107,8 +116,8 @@ struct
               String.concatWith "\n"
                 (List.map
                    (fn (f, e, t) =>
-                      "  \"" ^ showS f ^ "\" -> \"" ^ showS t
-                      ^ "\" [label=\"" ^ showE e ^ "\"];")
+                      "  " ^ dotQuote (showS f) ^ " -> " ^ dotQuote (showS t)
+                      ^ " [label=" ^ dotQuote (showE e) ^ "];")
                    es)
       val sep = if edgeBody = "" then "" else "\n"
     in "digraph fsm {\n" ^ nodeBody ^ sep ^ edgeBody ^ "\n}" end
@@ -235,7 +244,8 @@ struct
               | go k =
                   (case tick t ctx of
                        Failure => Failure
-                     | _       => go (k - 1))
+                     | Running => Running
+                     | Success => go (k - 1))
           in if n <= 0 then Success else go n end
       | Parallel (n, ts) =>
           let
