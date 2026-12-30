@@ -18,17 +18,19 @@ sig
   val states    : (''s, 'e) t -> ''s list            (* declared state set *)
   val sendAll   : (''s, 'e) t -> 'e list -> (''s, 'e) t
   val history   : (''s, 'e) t -> ''s list            (* visited states, oldest first *)
-  val toDot     : (''s -> string) -> (''s, 'e) t -> string  (* Graphviz of declared states + current *)
+  val toDot     : (''s -> string) -> (''s, 'e) t -> string  (* Graphviz of declared states + current; labels are escaped *)
 
   (* History bound. Default is unbounded; a bound of n keeps the most recent n
      visited states (n <= 0 means unbounded). Returns a new machine. *)
   val setHistoryLimit : (''s, 'e) t -> int -> (''s, 'e) t
 
-  (* Return to the initial state (first entry of history), keeping the machine's
-     transitions; history is reset to just that state. *)
+  (* Return to the state the machine was made with (even when a history limit
+     has dropped it from history), keeping the machine's transitions; history
+     is reset to just that state. *)
   val reset     : (''s, 'e) t -> (''s, 'e) t
   (* Step back to the previous state in history (state-only; events are not
-     stored). NONE if already at the initial state. *)
+     stored). NONE if history holds no earlier state: at the initial
+     state, or once a history limit has dropped the older entries. *)
   val rewind    : (''s, 'e) t -> (''s, 'e) t option
 
   (* Recognizer helpers over an accepting-state set. accepts checks the current
@@ -69,7 +71,7 @@ sig
   val sequence  : 'ctx tree list   -> 'ctx tree
   val selector  : 'ctx tree list   -> 'ctx tree
   val invert    : 'ctx tree        -> 'ctx tree
-  val repeat    : int              -> 'ctx tree -> 'ctx tree
+  val repeat    : int              -> 'ctx tree -> 'ctx tree (* Success after n child successes in one tick; a Failure or Running child stops it *)
   val parallel  : int              -> 'ctx tree list -> 'ctx tree (* succeeds when >= n children succeed *)
   val succeeder : 'ctx tree        -> 'ctx tree   (* Success unless Running *)
   val failer    : 'ctx tree        -> 'ctx tree   (* Failure unless Running *)

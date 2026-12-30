@@ -228,6 +228,57 @@ struct
                  (true, tick to {now = 3.0} = Success)
       val () = Harness.checkBool "timeout exceeded -> Failure"
                  (true, tick to {now = 6.0} = Failure)
+
+      (* Section 14: reset / run on a machine whose history was trimmed *)
+      val () = Harness.section "FSM reset with a history limit"
+      val () = Harness.checkString "reset after trimming -> initial"
+                 ("Red", FSM.current (FSM.reset limited))
+      val () = Harness.checkStringList "reset after trimming: history"
+                 (["Red"], FSM.history (FSM.reset limited))
+      val () = Harness.checkBool "run after trimming starts at initial"
+                 (true, FSM.run limited [] ["Red"])
+      val () = Harness.checkString "limit set late, then reset"
+                 ("Red", FSM.current (FSM.reset (FSM.setHistoryLimit walked 1)))
+      val () = Harness.checkString "rewind then reset -> initial"
+                 ("Red", FSM.current (FSM.reset (valOf (FSM.rewind limited))))
+      val () = Harness.checkBool "rewind with nothing older kept -> NONE"
+                 (true, not (Option.isSome
+                               (FSM.rewind (FSM.setHistoryLimit walked 1))))
+
+      (* Section 15: repeat with a Running child *)
+      val () = Harness.section "BT repeat and Running"
+      val ticks = ref 0
+      val () = Harness.checkBool "repeat 2 of running -> Running"
+                 (true, tick (repeat 2 (action (fn r => (r := !r + 1; Running)))) ticks
+                        = Running)
+      val () = Harness.checkInt "running child ticked once" (1, !ticks)
+      val ticks2 = ref 0
+      val okThenRunning =
+        action (fn r => (r := !r + 1; if !r >= 2 then Running else Success))
+      val () = Harness.checkBool "repeat 5: success then running -> Running"
+                 (true, tick (repeat 5 okThenRunning) ticks2 = Running)
+      val () = Harness.checkInt "stopped at the running tick" (2, !ticks2)
+      val () = Harness.checkBool "repeat 0 of running -> Success"
+                 (true, tick (repeat 0 running) () = Success)
+      val () = Harness.checkBool "repeat 2 of failure -> Failure"
+                 (true, tick (repeat 2 fail) () = Failure)
+
+      (* Section 16: DOT output escapes labels *)
+      val () = Harness.section "DOT escaping"
+      fun dot1 s = FSM.toDot (fn x => x) (FSM.make [s] s (fn _ => fn () => NONE))
+      val () = Harness.checkString "quote in a node"
+                 ("digraph fsm {\n  \"a\\\"b\" [peripheries=2];\n}", dot1 "a\"b")
+      val () = Harness.checkString "trailing backslash in a node"
+                 ("digraph fsm {\n  \"a\\\\\" [peripheries=2];\n}", dot1 "a\\")
+      val () = Harness.checkString "newline in a node"
+                 ("digraph fsm {\n  \"a\\nb\" [peripheries=2];\n}", dot1 "a\nb")
+      val () = Harness.checkString "plain label unchanged"
+                 ("digraph fsm {\n  \"ab\" [peripheries=2];\n}", dot1 "ab")
+      val () = Harness.checkString "toDotFull escapes nodes and edges"
+                 ("digraph fsm {\n  \"p\\\"\" [peripheries=2];\n  \"q\\\\\";\n"
+                  ^ "  \"p\\\"\" -> \"q\\\\\" [label=\"say \\\"hi\\\"\"];\n}",
+                  FSM.toDotFull (fn x => x) (fn x => x)
+                    (FSM.makeTable ["p\"", "q\\"] "p\"" [("p\"", "say \"hi\"", "q\\")]))
     in
       Harness.run ()
     end

@@ -103,7 +103,7 @@ MealyFSM.outputs m ["coin","dispense"]          (* ["thanks","drink"] *)
 `tick` evaluates a tree against a context and returns `Success`, `Failure`, or
 `Running`. `sequence` returns the first non-`Success`; `selector` returns the
 first non-`Failure`; `invert` swaps `Success`/`Failure`; `repeat n` ticks `n`
-times and fails on the first `Failure`.
+times and stops at the first `Failure` or `Running`, returning it.
 
 Additional composites and decorators:
 
